@@ -21,10 +21,10 @@ class SetLogModel {
 
   factory SetLogModel.fromMap(Map<String, dynamic> map) {
     return SetLogModel(
-      id: map['id'] as int?,
-      exerciseId: map['exercise_id'] as int,
+      id: (map['id'] as num?)?.toInt(),
+      exerciseId: (map['exercise_id'] as num).toInt(),
       weight: (map['weight'] as num).toDouble(),
-      reps: map['reps'] as int,
+      reps: (map['reps'] as num).toInt(),
       createdAt: map['created_at'] as String,
       exerciseName: map['exercise_name'] as String?,
       workoutDayName: map['workout_day_name'] as String?,
@@ -60,4 +60,28 @@ class SetLogModel {
       workoutDayName: workoutDayName ?? this.workoutDayName,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is SetLogModel &&
+        other.id == id &&
+        other.exerciseId == exerciseId &&
+        other.weight == weight &&
+        other.reps == reps &&
+        other.createdAt == createdAt &&
+        other.exerciseName == exerciseName &&
+        other.workoutDayName == workoutDayName;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    exerciseId,
+    weight,
+    reps,
+    createdAt,
+    exerciseName,
+    workoutDayName,
+  );
 }

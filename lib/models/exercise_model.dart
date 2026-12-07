@@ -21,8 +21,8 @@ class ExerciseModel {
 
   factory ExerciseModel.fromMap(Map<String, dynamic> map) {
     return ExerciseModel(
-      id: map['id'] as int?,
-      workoutDayId: map['workout_day_id'] as int,
+      id: (map['id'] as num?)?.toInt(),
+      workoutDayId: (map['workout_day_id'] as num).toInt(),
       name: map['name'] as String,
       targetWeight: (map['target_weight'] as num?)?.toDouble(),
       note: map['note'] as String?,
@@ -48,7 +48,9 @@ class ExerciseModel {
     int? workoutDayId,
     String? name,
     double? targetWeight,
+    bool clearTargetWeight = false,
     String? note,
+    bool clearNote = false,
     String? createdAt,
     String? workoutDayName,
     double? topWeight,
@@ -57,11 +59,39 @@ class ExerciseModel {
       id: id ?? this.id,
       workoutDayId: workoutDayId ?? this.workoutDayId,
       name: name ?? this.name,
-      targetWeight: targetWeight ?? this.targetWeight,
-      note: note ?? this.note,
+      targetWeight: clearTargetWeight
+          ? null
+          : (targetWeight ?? this.targetWeight),
+      note: clearNote ? null : (note ?? this.note),
       createdAt: createdAt ?? this.createdAt,
       workoutDayName: workoutDayName ?? this.workoutDayName,
       topWeight: topWeight ?? this.topWeight,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ExerciseModel &&
+        other.id == id &&
+        other.workoutDayId == workoutDayId &&
+        other.name == name &&
+        other.targetWeight == targetWeight &&
+        other.note == note &&
+        other.createdAt == createdAt &&
+        other.workoutDayName == workoutDayName &&
+        other.topWeight == topWeight;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    workoutDayId,
+    name,
+    targetWeight,
+    note,
+    createdAt,
+    workoutDayName,
+    topWeight,
+  );
 }

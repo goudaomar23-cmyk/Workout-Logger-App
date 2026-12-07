@@ -17,12 +17,12 @@ class WorkoutDayModel {
 
   factory WorkoutDayModel.fromMap(Map<String, dynamic> map) {
     return WorkoutDayModel(
-      id: map['id'] as int?,
+      id: (map['id'] as num?)?.toInt(),
       name: map['name'] as String,
       iconName: (map['icon_name'] as String?) ?? 'fitness_center',
       note: map['note'] as String?,
       createdAt: map['created_at'] as String,
-      exerciseCount: (map['exercise_count'] as int?) ?? 0,
+      exerciseCount: (map['exercise_count'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -33,7 +33,6 @@ class WorkoutDayModel {
       'icon_name': iconName,
       'note': note,
       'created_at': createdAt,
-      'exercise_count': exerciseCount,
     };
   }
 
@@ -42,6 +41,7 @@ class WorkoutDayModel {
     String? name,
     String? iconName,
     String? note,
+    bool clearNote = false,
     String? createdAt,
     int? exerciseCount,
   }) {
@@ -49,9 +49,25 @@ class WorkoutDayModel {
       id: id ?? this.id,
       name: name ?? this.name,
       iconName: iconName ?? this.iconName,
-      note: note ?? this.note,
+      note: clearNote ? null : (note ?? this.note),
       createdAt: createdAt ?? this.createdAt,
       exerciseCount: exerciseCount ?? this.exerciseCount,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is WorkoutDayModel &&
+        other.id == id &&
+        other.name == name &&
+        other.iconName == iconName &&
+        other.note == note &&
+        other.createdAt == createdAt &&
+        other.exerciseCount == exerciseCount;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, name, iconName, note, createdAt, exerciseCount);
 }
