@@ -1,17 +1,42 @@
-# workout_logger_app
+# HEAVIER (`workout_logger_app`)
 
-A new Flutter project.
+**HEAVIER** is an offline-first mobile fitness application built with **Flutter** and **Dart** that helps lifters organize workout splits, log working sets (weight and repetitions), and track strength progression using a local **SQLite** database.
 
-## Getting Started
+---
 
-This project is a starting point for a Flutter application.
+## Key Features
+- **Custom Workout Splits:** Create, edit, and delete training days (e.g., *Push*, *Pull*, *Legs*) with dedicated icons and notes.
+- **Exercise Catalog & Filtering:** Manage exercises per workout day with optional target weights, real-time search, and split filter chips.
+- **Set Logging (Full CRUD):** Log sets with weight (`kg`) and reps, and edit or delete historical entries.
+- **Automated Progress Analytics:** Tracks active workout days, total sets logged, all-time Best PR, and a custom 2D **Weekly Volume Trend** chart (`weight × reps`).
+- **Full Offline Persistence:** Backed by SQLite (`heavier_workout.db`) with foreign-key constraints (`ON DELETE CASCADE`) and indexed queries.
 
-A few resources to get you started if this is your first Flutter project:
+---
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Tech Stack & Architecture
+- **Framework:** Flutter (Material 3 Dark UI)
+- **State Management:** `flutter_bloc` (`WorkoutCubit`, `SetLogCubit`)
+- **Local Storage:** `sqflite` & `path`
+- **Custom Visualization:** Native `CustomPainter` line & gradient trend chart
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```text
+lib/
+├── cubit/       # BLoC/Cubit state management (WorkoutCubit, SetLogCubit)
+├── data/        # SQLite database helper & repositories
+├── models/      # Immutable domain models (WorkoutDay, Exercise, SetLog)
+├── ui/
+│   ├── screens/ # Home, Workouts, Exercises, Exercise Detail, Progress
+│   ├── theme/   # App color palette & Material theme
+│   └── widgets/ # Reusable cards, headers, and action buttons
+└── main.dart
+```
+
+---
+
+## Database Schema (`heavier_workout.db`)
+- **`workout_days`**: `id`, `name`, `icon_name`, `note`, `created_at`
+- **`exercises`**: `id`, `workout_day_id` *(FK)*, `name`, `target_weight`, `note`, `created_at`
+- **`set_logs`**: `id`, `exercise_id` *(FK)*, `weight`, `reps`, `created_at`
+
+
+
