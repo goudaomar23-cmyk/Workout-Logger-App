@@ -92,7 +92,7 @@ class SetLogRepository {
       FROM ${AppDatabase.tableSetLogs} sl
       INNER JOIN ${AppDatabase.tableExercises} e
         ON e.id = sl.exercise_id
-      INNER JOIN ${AppDatabase.tableWorkoutDays} wd
+      LEFT JOIN ${AppDatabase.tableWorkoutDays} wd
         ON wd.id = e.workout_day_id
       WHERE sl.exercise_id = ?
       ORDER BY sl.created_at DESC, sl.id DESC
@@ -133,7 +133,7 @@ class SetLogRepository {
       FROM ${AppDatabase.tableSetLogs} sl
       INNER JOIN ${AppDatabase.tableExercises} e
         ON e.id = sl.exercise_id
-      INNER JOIN ${AppDatabase.tableWorkoutDays} wd
+      LEFT JOIN ${AppDatabase.tableWorkoutDays} wd
         ON wd.id = e.workout_day_id
       ORDER BY sl.created_at DESC, sl.id DESC
       LIMIT 1
@@ -166,7 +166,7 @@ class SetLogRepository {
       FROM ${AppDatabase.tableSetLogs} sl
       INNER JOIN ${AppDatabase.tableExercises} e
         ON e.id = sl.exercise_id
-      INNER JOIN ${AppDatabase.tableWorkoutDays} wd
+      LEFT JOIN ${AppDatabase.tableWorkoutDays} wd
         ON wd.id = e.workout_day_id
       ORDER BY sl.created_at DESC, sl.id DESC
     ''');
@@ -182,24 +182,18 @@ class SetLogRepository {
         bestPr = setLog.weight;
       }
 
-      final parsed = DateTime.tryParse(setLog.createdAt);
-      if (parsed != null) {
-        final localDate = parsed.toLocal();
-        final dayKey =
-            '${localDate.year}-${localDate.month.toString().padLeft(2, '0')}-${localDate.day.toString().padLeft(2, '0')}';
-        distinctWorkoutDays.add(dayKey);
+      final parsed = DateTime.tryParse(setLog.createdAt) ?? DateTime.now();
+      final localDate = parsed.toLocal();
+      final dayKey =
+          '${localDate.year}-${localDate.month.toString().padLeft(2, '0')}-${localDate.day.toString().padLeft(2, '0')}';
+      distinctWorkoutDays.add(dayKey);
 
-        final dateOnly = DateTime(
-          localDate.year,
-          localDate.month,
-          localDate.day,
-        );
-        final daysFromMonday = dateOnly.weekday - DateTime.monday;
-        final weekStart = dateOnly.subtract(Duration(days: daysFromMonday));
+      final dateOnly = DateTime(localDate.year, localDate.month, localDate.day);
+      final daysFromMonday = dateOnly.weekday - DateTime.monday;
+      final weekStart = dateOnly.subtract(Duration(days: daysFromMonday));
 
-        volumeByWeekStart[weekStart] =
-            (volumeByWeekStart[weekStart] ?? 0) + setLog.volume;
-      }
+      volumeByWeekStart[weekStart] =
+          (volumeByWeekStart[weekStart] ?? 0) + setLog.volume;
     }
 
     final sortedWeeks = volumeByWeekStart.keys.toList()..sort();

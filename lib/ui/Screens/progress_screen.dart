@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../cubit/set_log_cubit.dart';
 import '../../cubit/set_log_state.dart';
 import '../../cubit/workout_cubit.dart';
+import '../../data/app_database.dart';
 import '../../data/set_log_repository.dart';
 import '../../models/exercise_model.dart';
 import '../../models/set_log_model.dart';
@@ -15,14 +16,44 @@ import '../widgets/section_header.dart';
 import '../widgets/stat_card.dart';
 import 'exercise_detail_screen.dart';
 
-class ProgressScreen extends StatelessWidget {
+class ProgressScreen extends StatefulWidget {
   const ProgressScreen({super.key});
+
+  @override
+  State<ProgressScreen> createState() => _ProgressScreenState();
+}
+
+class _ProgressScreenState extends State<ProgressScreen> {
+  @override
+  void initState() {
+    super.initState();
+    final cubit = context.read<SetLogCubit>();
+    if (cubit.state.status == SetLogStatus.initial ||
+        cubit.state.progressMetrics == null) {
+      cubit.loadDashboardMetrics();
+    }
+  }
 
   String _formatWeight(double value) {
     if (value == value.roundToDouble()) {
       return value.toInt().toString();
     }
     return value.toStringAsFixed(1);
+  }
+
+  List<WeeklyVolumePoint> _normalizeWeeklyPoints(
+    List<WeeklyVolumePoint> points,
+  ) {
+    if (points.isEmpty) return const [];
+    final trimmed = points.length > 6
+        ? points.sublist(points.length - 6)
+        : points;
+    if (trimmed.length >= 2) return trimmed;
+
+    return [
+      const WeeklyVolumePoint(weekLabel: 'Prev', totalVolume: 0),
+      trimmed.first,
+    ];
   }
 
   double _computeGrowthPercent(List<WeeklyVolumePoint> points) {
@@ -35,7 +66,10 @@ class ProgressScreen extends StatelessWidget {
     return ((current - previous) / previous) * 100;
   }
 
-  void _openExerciseDetail(BuildContext context, SetLogModel setLog) {
+  Future<void> _openExerciseDetail(
+    BuildContext context,
+    SetLogModel setLog,
+  ) async {
     final workoutState = context.read<WorkoutCubit>().state;
     ExerciseModel? matchedExercise;
     for (final item in workoutState.exercises) {
@@ -45,7 +79,20 @@ class ProgressScreen extends StatelessWidget {
       }
     }
 
-    if (matchedExercise == null) return;
+    if (matchedExercise == null) {
+      final db = await AppDatabase.instance.database;
+      final rows = await db.query(
+        AppDatabase.tableExercises,
+        where: 'id = ?',
+        whereArgs: [setLog.exerciseId],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        matchedExercise = ExerciseModel.fromMap(rows.first);
+      }
+    }
+
+    if (matchedExercise == null || !context.mounted) return;
 
     String dayName = setLog.workoutDayName ?? 'Workout';
     for (final day in workoutState.workoutDays) {
@@ -55,7 +102,7 @@ class ProgressScreen extends StatelessWidget {
       }
     }
 
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ExerciseDetailScreen(
           exercise: matchedExercise!,
@@ -63,6 +110,10 @@ class ProgressScreen extends StatelessWidget {
         ),
       ),
     );
+
+    if (context.mounted) {
+      context.read<SetLogCubit>().loadDashboardMetrics();
+    }
   }
 
   @override
@@ -71,6 +122,11 @@ class ProgressScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('PROGRESS'),
         actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            icon: const Icon(Icons.refresh_rounded, size: 20),
+            onPressed: () => context.read<SetLogCubit>().loadDashboardMetrics(),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: Container(
@@ -98,6 +154,28 @@ class ProgressScreen extends StatelessWidget {
         onRefresh: () => context.read<SetLogCubit>().loadDashboardMetrics(),
         child: BlocBuilder<SetLogCubit, SetLogState>(
           builder: (context, state) {
+            if (state.status == SetLogStatus.loading &&
+                state.progressMetrics == null &&
+                state.homeMetrics == null) {
+              return const Center(
+                child: CircularProgressIndicator(color: AppColors.primary),
+              );
+            }
+
+            if (state.status == SetLogStatus.error &&
+                state.errorMessage != null) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    state.errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                ),
+              );
+            }
+
             final progress = state.progressMetrics;
             final home = state.homeMetrics;
 
@@ -106,10 +184,9 @@ class ProgressScreen extends StatelessWidget {
             final totalSets = progress?.totalSets ?? home?.totalSetsCount ?? 0;
             final bestPr = progress?.bestPr ?? home?.topPr ?? 0;
 
-            final allWeeklyPoints = progress?.weeklyVolume ?? const [];
-            final visibleWeeklyPoints = allWeeklyPoints.length > 6
-                ? allWeeklyPoints.sublist(allWeeklyPoints.length - 6)
-                : allWeeklyPoints;
+            final visibleWeeklyPoints = _normalizeWeeklyPoints(
+              progress?.weeklyVolume ?? const [],
+            );
 
             final growthPercent = _computeGrowthPercent(visibleWeeklyPoints);
             final recentSets = progress?.recentSets ?? const [];

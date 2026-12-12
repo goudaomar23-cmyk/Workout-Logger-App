@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../cubit/set_log_cubit.dart';
 import '../../cubit/set_log_state.dart';
+import '../../data/app_database.dart';
 import '../../models/exercise_model.dart';
 import '../../models/set_log_model.dart';
 import '../theme/app_theme.dart';
@@ -29,17 +30,41 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
   late final TextEditingController _weightController;
   final TextEditingController _repsController = TextEditingController();
   bool _isSaving = false;
+  int? _resolvedExerciseId;
 
   @override
   void initState() {
     super.initState();
+    _resolvedExerciseId = widget.exercise.id;
     _weightController = TextEditingController(
       text: widget.exercise.targetWeight != null
           ? _formatWeight(widget.exercise.targetWeight!)
           : '',
     );
-    if (widget.exercise.id != null) {
-      context.read<SetLogCubit>().loadSetsForExercise(widget.exercise.id!);
+    _loadInitialSets();
+  }
+
+  Future<int?> _ensureExerciseId() async {
+    if (_resolvedExerciseId != null) return _resolvedExerciseId;
+    final db = await AppDatabase.instance.database;
+    final rows = await db.query(
+      AppDatabase.tableExercises,
+      columns: ['id'],
+      where: 'name = ? AND workout_day_id = ?',
+      whereArgs: [widget.exercise.name, widget.exercise.workoutDayId],
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    if (rows.isNotEmpty) {
+      _resolvedExerciseId = (rows.first['id'] as num?)?.toInt();
+    }
+    return _resolvedExerciseId;
+  }
+
+  Future<void> _loadInitialSets() async {
+    final exerciseId = await _ensureExerciseId();
+    if (exerciseId != null && mounted) {
+      context.read<SetLogCubit>().loadSetsForExercise(exerciseId);
     }
   }
 
@@ -79,18 +104,33 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
 
   Future<void> _saveSet() async {
     if (!_formKey.currentState!.validate() || _isSaving) return;
-    if (widget.exercise.id == null) return;
-
-    final weight = double.parse(_weightController.text.trim());
-    final reps = int.parse(_repsController.text.trim());
 
     setState(() {
       _isSaving = true;
     });
 
+    final exerciseId = await _ensureExerciseId();
+    if (!mounted) return;
+
+    if (exerciseId == null) {
+      setState(() {
+        _isSaving = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not find exercise ID in database.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
+
+    final weight = double.parse(_weightController.text.trim());
+    final reps = int.parse(_repsController.text.trim());
+
     final cubit = context.read<SetLogCubit>();
     final success = await cubit.addSetLog(
-      exerciseId: widget.exercise.id!,
+      exerciseId: exerciseId,
       weight: weight,
       reps: reps,
     );
@@ -239,14 +279,15 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
       },
     );
 
+    final exerciseId = await _ensureExerciseId();
     if (confirmed == true &&
         mounted &&
         setLog.id != null &&
-        widget.exercise.id != null) {
+        exerciseId != null) {
       final cubit = context.read<SetLogCubit>();
       final deleted = await cubit.deleteSetLog(
         id: setLog.id!,
-        exerciseId: widget.exercise.id!,
+        exerciseId: exerciseId,
       );
       if (deleted && mounted) {
         await cubit.loadDashboardMetrics();
@@ -256,223 +297,248 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.exercise.name,
-              style: const TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
+    return BlocListener<SetLogCubit, SetLogState>(
+      listenWhen: (previous, current) =>
+          previous.errorMessage != current.errorMessage ||
+          previous.actionMessage != current.actionMessage,
+      listener: (context, state) {
+        if (state.errorMessage != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(state.errorMessage!),
+              backgroundColor: AppColors.danger,
             ),
-            Text(
-              widget.workoutDayName,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-              ),
+          );
+          context.read<SetLogCubit>().clearMessages();
+        } else if (state.actionMessage != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(state.actionMessage!),
+              backgroundColor: AppColors.surfaceLight,
+              duration: const Duration(seconds: 1),
             ),
-          ],
-        ),
-      ),
-      body: BlocBuilder<SetLogCubit, SetLogState>(
-        builder: (context, state) {
-          final sets = state.exerciseSets;
-          double bestWeight = 0;
-          for (final item in sets) {
-            if (item.weight > bestWeight) {
-              bestWeight = item.weight;
-            }
-          }
-          final lastSet = sets.isNotEmpty ? sets.first : null;
-
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+          );
+          context.read<SetLogCubit>().clearMessages();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 16,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _MetricColumn(
-                        label: 'Best Weight',
-                        value: '${_formatWeight(bestWeight)} kg',
-                        highlight: true,
-                      ),
-                    ),
-                    Expanded(
-                      child: _MetricColumn(
-                        label: 'Last Set',
-                        value: lastSet != null
-                            ? '${_formatWeight(lastSet.weight)} kg × ${lastSet.reps}'
-                            : '--',
-                      ),
-                    ),
-                    Expanded(
-                      child: _MetricColumn(
-                        label: 'Total Sets',
-                        value: '${sets.length}',
-                      ),
-                    ),
-                  ],
+              Text(
+                widget.exercise.name,
+                style: const TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border),
+              Text(
+                widget.workoutDayName,
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
                 ),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              ),
+            ],
+          ),
+        ),
+        body: BlocBuilder<SetLogCubit, SetLogState>(
+          builder: (context, state) {
+            final sets = state.exerciseSets;
+            double bestWeight = 0;
+            for (final item in sets) {
+              if (item.weight > bestWeight) {
+                bestWeight = item.weight;
+              }
+            }
+            final lastSet = sets.isNotEmpty ? sets.first : null;
+
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 16,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
                     children: [
-                      const Text(
-                        'Log Set',
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
+                      Expanded(
+                        child: _MetricColumn(
+                          label: 'Best Weight',
+                          value: '${_formatWeight(bestWeight)} kg',
+                          highlight: true,
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Weight (kg)',
-                                  style: TextStyle(
-                                    color: AppColors.textSecondary,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                TextFormField(
-                                  controller: _weightController,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
-                                  decoration: const InputDecoration(
-                                    hintText: '80',
-                                    fillColor: AppColors.surfaceLight,
-                                  ),
-                                  validator: (value) {
-                                    final parsed = double.tryParse(
-                                      value?.trim() ?? '',
-                                    );
-                                    if (parsed == null || parsed <= 0) {
-                                      return 'Enter weight';
-                                    }
-                                    return null;
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Reps',
-                                  style: TextStyle(
-                                    color: AppColors.textSecondary,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                TextFormField(
-                                  controller: _repsController,
-                                  keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    hintText: '8',
-                                    fillColor: AppColors.surfaceLight,
-                                  ),
-                                  validator: (value) {
-                                    final parsed = int.tryParse(
-                                      value?.trim() ?? '',
-                                    );
-                                    if (parsed == null || parsed <= 0) {
-                                      return 'Enter reps';
-                                    }
-                                    return null;
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                      Expanded(
+                        child: _MetricColumn(
+                          label: 'Last Set',
+                          value: lastSet != null
+                              ? '${_formatWeight(lastSet.weight)} kg × ${lastSet.reps}'
+                              : '--',
+                        ),
                       ),
-                      const SizedBox(height: 14),
-                      ElevatedButton.icon(
-                        onPressed: _isSaving ? null : _saveSet,
-                        icon: _isSaving
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AppColors.onPrimary,
-                                ),
-                              )
-                            : const Icon(Icons.check_rounded, size: 20),
-                        label: const Text('Save Set'),
+                      Expanded(
+                        child: _MetricColumn(
+                          label: 'Total Sets',
+                          value: '${sets.length}',
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 22),
-              const SectionHeader(
-                title: 'Logged Sets',
-                trailingText: 'Most recent',
-              ),
-              const SizedBox(height: 10),
-              if (sets.isEmpty)
-                const EmptyStateCard(
-                  message: 'No sets logged for this exercise yet.',
-                  textAlign: TextAlign.center,
-                )
-              else
-                ...sets.map(
-                  (setLog) => Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _LoggedSetCard(
-                      weightLabel: '${_formatWeight(setLog.weight)} kg',
-                      repsLabel: '${setLog.reps} reps',
-                      dateLabel: _formatDate(setLog.createdAt),
-                      onEdit: () => _showEditSetDialog(setLog),
-                      onDelete: () => _confirmDeleteSet(setLog),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Log Set',
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Weight (kg)',
+                                    style: TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  TextFormField(
+                                    controller: _weightController,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
+                                    decoration: const InputDecoration(
+                                      hintText: '80',
+                                      fillColor: AppColors.surfaceLight,
+                                    ),
+                                    validator: (value) {
+                                      final parsed = double.tryParse(
+                                        value?.trim() ?? '',
+                                      );
+                                      if (parsed == null || parsed <= 0) {
+                                        return 'Enter weight';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Reps',
+                                    style: TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  TextFormField(
+                                    controller: _repsController,
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(
+                                      hintText: '8',
+                                      fillColor: AppColors.surfaceLight,
+                                    ),
+                                    validator: (value) {
+                                      final parsed = int.tryParse(
+                                        value?.trim() ?? '',
+                                      );
+                                      if (parsed == null || parsed <= 0) {
+                                        return 'Enter reps';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        ElevatedButton.icon(
+                          onPressed: _isSaving ? null : _saveSet,
+                          icon: _isSaving
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColors.onPrimary,
+                                  ),
+                                )
+                              : const Icon(Icons.check_rounded, size: 20),
+                          label: const Text('Save Set'),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-            ],
-          );
-        },
+                const SizedBox(height: 22),
+                const SectionHeader(
+                  title: 'Logged Sets',
+                  trailingText: 'Most recent',
+                ),
+                const SizedBox(height: 10),
+                if (sets.isEmpty)
+                  const EmptyStateCard(
+                    message: 'No sets logged for this exercise yet.',
+                    textAlign: TextAlign.center,
+                  )
+                else
+                  ...sets.map(
+                    (setLog) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _LoggedSetCard(
+                        weightLabel: '${_formatWeight(setLog.weight)} kg',
+                        repsLabel: '${setLog.reps} reps',
+                        dateLabel: _formatDate(setLog.createdAt),
+                        onEdit: () => _showEditSetDialog(setLog),
+                        onDelete: () => _confirmDeleteSet(setLog),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

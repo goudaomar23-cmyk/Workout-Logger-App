@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../cubit/set_log_cubit.dart';
 import '../theme/app_theme.dart';
 import 'exercises_screen.dart';
 import 'home_screen.dart';
+import 'progress_screen.dart';
 import 'workouts_screen.dart';
 
 class MainShellScreen extends StatefulWidget {
@@ -19,6 +22,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
     setState(() {
       _currentIndex = index;
     });
+    if (index == 3) {
+      context.read<SetLogCubit>().loadDashboardMetrics();
+    }
   }
 
   @override
@@ -27,7 +33,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
       HomeScreen(onNavigateToTab: _onTabSelected),
       WorkoutsScreen(onNavigateToTab: _onTabSelected),
       const ExercisesScreen(),
-      const _TabPlaceholder(title: 'PROGRESS'),
+      const ProgressScreen(),
     ];
 
     return Scaffold(
@@ -61,25 +67,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
               label: 'Progress',
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TabPlaceholder extends StatelessWidget {
-  final String title;
-
-  const _TabPlaceholder({required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(
-        child: Text(
-          title,
-          style: const TextStyle(color: AppColors.textSecondary, fontSize: 16),
         ),
       ),
     );
